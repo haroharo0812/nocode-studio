@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NoCodeStudio.App/NoCodeStudio.App.csproj" />
+    <Project Path="src/NoCodeStudio.Core/NoCodeStudio.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NoCodeStudio.Tests/NoCodeStudio.Tests.csproj" />
+  </Folder>
+</Solution>
