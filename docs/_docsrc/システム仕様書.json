@@ -1,0 +1,608 @@
+{
+  "system": "ノーコード開発スタジオ",
+  "doc": "システム仕様書",
+  "subtitle": "画面・DB 設計・レポート・BI・通知をドラッグ&ドロップで作り、SQL Server 上で動かす業務アプリ開発ツール",
+  "out": "../システム仕様書.pdf",
+  "cover": [
+    ["版数", "第 1.0 版"],
+    ["発行日", "2026-10-25"],
+    ["対象", "ノーコード開発スタジオ (NoCodeStudio.App Version 1.0.0)"],
+    ["動作環境", "Windows 11 / .NET 10 (net10.0-windows) / SQL Server 2022 Express (.\\SQLEXPRESS)"]
+  ],
+  "history": [["第 1.0 版", "2026-10-25", "初版 (ソースコードから作成)"]],
+  "chapters": [
+    {"title": "システム概要", "sections": [
+      {"title": "目的", "blocks": [
+        {"p": "本システムは、プログラムを書かずに業務アプリ (テーブル・入力画面・帳票・ダッシュボード・通知) を作り、その場で実行できる開発ツールである。作った定義は SQL Server のメタデータ (meta スキーマ) に保存し、利用者のテーブルはアプリごとのスキーマ (app001 など) に実際に作成する。"},
+        {"p": "本書は、ソースコード (NoCodeStudio.slnx 配下) から確認した事実に基づき、構成・機能・画面・データ・外部インターフェース・処理・非機能・設定・運用・テストを網羅的に記述する。"}
+      ]},
+      {"title": "対象業務と利用者", "blocks": [
+        {"items": [
+          ["アプリの作成者 (スタジオ利用者)", "スタジオ (MainForm) で DB 設計・画面・レポート・ダッシュボード・通知を設計し、DB へ反映する。"],
+          ["アプリの利用者", "実行画面 (AppRunnerForm、または --run <アプリID> のショートカット) から入力画面・レポート・ダッシュボード・通知センターを使う。"],
+          ["対象業務の例", "初回起動で作られるサンプル「顧客・受注管理(サンプル)」(顧客・商品・受注・受注明細の 4 テーブル)。"]
+        ], "head": "利用者・業務"}
+      ]},
+      {"title": "範囲", "blocks": [
+        {"h3": "対象"},
+        {"ul": [
+          "テーブル定義 (11 種の項目型・参照・計算式) と、SQL Server への差分 DDL の反映 (1 トランザクション、失敗時は全取り消し)",
+          "データの一覧・直接編集・CSV 取り込み/書き出し",
+          "入力画面の設計と実行 (11 種の部品、9 種のボタン動作、明細一覧)",
+          "バンド形式レポート (7 バンド) の設計・印刷・PDF/PNG/CSV 出力",
+          "BI ダッシュボード (KPI・縦棒・横棒・折れ線・円・集計表) の設計と閲覧",
+          "通知ルール (追加・更新・削除・毎日の定期チェック) と、通知センター・デスクトップ・メール・Webhook への送信",
+          "アプリの JSON 書き出し/読み込み、デスクトップショートカット作成"
+        ]},
+        {"h3": "対象外 (コード上に実装が無いもの)"},
+        {"ul": [
+          "利用者認証・権限管理 (アプリ内のログイン機能は無い。DB 接続は Windows 統合認証)",
+          "複数ユーザーの同時編集の排他 (定義の保存は後勝ち。データ更新にも版による楽観排他は無い)",
+          "Web・モバイルからの利用 (Windows Forms のデスクトップアプリのみ)",
+          "SSL 直結 (465 番) の SMTP 送信 (System.Net.Mail の制約。画面にも非対応と表示)"
+        ]}
+      ]},
+      {"title": "前提", "blocks": [
+        {"ul": [
+          "SQL Server に Windows 統合認証で接続でき、データベースの作成権限 (master で CREATE DATABASE) があること。",
+          "PDF 保存には Windows の「Microsoft Print to PDF」プリンターが必要である。",
+          "メール・Teams/Slack 送信は、それぞれ SMTP サーバー・Webhook URL が利用者側で用意されていること (テストは偽サーバーで代替しており、実環境での動作は確認できない)。"
+        ]}
+      ]}
+    ]},
+    {"title": "システム構成", "sections": [
+      {"title": "構成図", "blocks": [
+        {"diagram": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 400' font-family='Yu Gothic UI, Meiryo, sans-serif' font-size='12'><rect x='0' y='0' width='760' height='400' fill='#ffffff'/><rect x='20' y='20' width='460' height='300' rx='8' fill='#f3f6fa' stroke='#7b8da6'/><text x='34' y='42' font-weight='bold' fill='#2f4f6f'>NoCodeStudio.App (WinForms / net10.0-windows)</text><rect x='36' y='56' width='200' height='120' rx='6' fill='#e3ecf6' stroke='#7b8da6'/><text x='48' y='76' font-weight='bold'>スタジオ (MainForm)</text><text x='48' y='96'>DB設計 / データ</text><text x='48' y='114'>画面 / レポート設計</text><text x='48' y='132'>ダッシュボード / 通知設計</text><text x='48' y='150'>書き出し・読み込み</text><rect x='256' y='56' width='208' height='120' rx='6' fill='#e3ecf6' stroke='#7b8da6'/><text x='268' y='76' font-weight='bold'>実行画面 (Runtime)</text><text x='268' y='96'>AppRunnerForm / 入力画面</text><text x='268' y='114'>レポートプレビュー</text><text x='268' y='132'>ダッシュボード閲覧</text><text x='268' y='150'>通知センター / トレイ通知</text><rect x='36' y='192' width='428' height='112' rx='6' fill='#e8f2ec' stroke='#6f9a80'/><text x='48' y='212' font-weight='bold' fill='#2f5f45'>NoCodeStudio.Core (クラスライブラリ)</text><text x='48' y='234'>Data: AppRepository / DataService / Db / Csv / SampleApp</text><text x='48' y='252'>Schema: DdlPlanner / FormulaTranslator / SqlNames</text><text x='48' y='270'>Query: FieldCatalog / SqlSource   Bi: BiEngine</text><text x='48' y='288'>Reporting: ReportEngine   Notify: NotificationService</text><rect x='530' y='40' width='210' height='190' rx='8' fill='#f6f1e6' stroke='#a8916a'/><text x='544' y='62' font-weight='bold' fill='#6b5530'>SQL Server (.\\SQLEXPRESS)</text><text x='544' y='84'>DB: NoCodeStudioDb</text><text x='544' y='106'>meta スキーマ (7 テーブル)</text><text x='544' y='124'>  Apps / Tables / Columns</text><text x='544' y='142'>  Designs / DdlHistory</text><text x='544' y='160'>  Settings / Notifications</text><text x='544' y='184'>app001, app002 … スキーマ</text><text x='544' y='202'>  (作ったテーブル)</text><line x1='464' y1='248' x2='530' y2='140' stroke='#5b6b7f' stroke-width='1.5'/><text x='486' y='246' fill='#5b6b7f'>ADO.NET</text><rect x='530' y='252' width='210' height='68' rx='8' fill='#f1edf6' stroke='#8a7aa6'/><text x='544' y='274' font-weight='bold' fill='#4f3f6b'>外部への送信 (任意)</text><text x='544' y='294'>SMTP サーバー (メール)</text><text x='544' y='312'>Teams / Slack Webhook</text><line x1='464' y1='290' x2='530' y2='290' stroke='#5b6b7f' stroke-width='1.5'/><rect x='20' y='336' width='460' height='48' rx='8' fill='#f7f7f7' stroke='#9aa5b1'/><text x='34' y='356'>Windows: タスクスケジューラ (schtasks, --notify-check を 15 分おき)</text><text x='34' y='374'>Microsoft Print to PDF / デスクトップショートカット (WScript.Shell)</text><line x1='250' y1='320' x2='250' y2='336' stroke='#5b6b7f' stroke-width='1.5'/></svg>", "cap": "システム構成図", "desc": "WinForms の App が Core ライブラリを通して SQL Server の meta スキーマ (定義) とアプリごとのスキーマ (利用者データ) を読み書きする。通知はメール・Webhook に任意で送り、Windows のタスクから定期チェックを起動できる。"}
+      ]},
+      {"title": "技術スタック", "blocks": [
+        {"table": {"head": ["区分", "名称・版", "用途"], "widths": ["32mm", "62mm", "86mm"], "rows": [
+          ["言語・実行環境", ".NET 10 (net10.0-windows)、C# (Nullable 有効)", "全プロジェクト"],
+          ["UI", "Windows Forms、既定フォント Meiryo UI 9pt、PerMonitorV2", "スタジオ・実行画面"],
+          ["DB アクセス", "Microsoft.Data.SqlClient 7.0.2", "ADO.NET による SQL Server 接続"],
+          ["暗号", "System.Security.Cryptography.ProtectedData 10.0.0", "SMTP パスワードの DPAPI 暗号化"],
+          ["脆弱性対応", "System.Security.Cryptography.Pkcs 10.0.13", "SqlClient が推移的に引く 9.0.x の既知脆弱性を上書き (csproj のコメントより)"],
+          ["DB", "SQL Server 2022 Express (.\\SQLEXPRESS)", "定義と利用者データ"],
+          ["グラフ・帳票", "GDI+ (System.Drawing) の自作描画", "外部のグラフ・帳票ライブラリは使わない"],
+          ["テスト", "xUnit 2.9.3、xunit.runner.visualstudio 3.1.4、Microsoft.NET.Test.Sdk 17.14.1", "単体・結合テスト"]
+        ]}}
+      ]},
+      {"title": "動作環境", "blocks": [
+        {"items": [
+          ["OS", "Windows 11 (Windows Forms・DPAPI・schtasks・WScript.Shell を使うため Windows 専用)"],
+          ["ランタイム", ".NET 10 デスクトップランタイム (publish 版は依存 DLL を同梱)"],
+          ["DB", "SQL Server (既定は .\\SQLEXPRESS)。接続文字列は appsettings.json で変更可"],
+          ["プリンター", "PDF 保存に Microsoft Print to PDF"]
+        ], "head": "項目"}
+      ]},
+      {"title": "ソリューション・フォルダー構成", "blocks": [
+        {"code": "NoCodeStudio.slnx\nsrc/NoCodeStudio.Core/     定義の保存・DDL 差分・データ操作・レポート割付け・BI 集計・通知 (クラスライブラリ)\n  Data/       Db, AppRepository, DataService, Csv, DbInitializer, RenameRefs, SampleApp, AppSettings, Schema.sql(埋め込み)\n  Model/      AppModel, Designs, Enums, Notify, DesignContext, Factories\n  Schema/     DdlPlanner, FormulaTranslator, SqlNames(SqlTypes)\n  Query/      FieldCatalog, SqlSource\n  Bi/         BiEngine\n  Reporting/  ReportEngine\n  Notify/     NotificationService\nsrc/NoCodeStudio.App/      WinForms (WinExe, app.ico)\n  Program, AppServices, MainForm, Ui, ScreenShots\n  Designers/  DesignerBase, DbDesignerView, FormDesignerView, ReportDesignerView, DashboardDesignerView, NotifyDesignerView\n  Runtime/    AppRunnerForm, RuntimeFormWindow, DataBrowserView, ReportPreviewForm, DashboardViewerForm, Notifications\n  Controls/   DesignCanvas, Toolbox(FieldList), ChartRenderer\ntests/NoCodeStudio.Tests/  UnitTests, SqlIntegrationTests, NotifyTests\npublish/                   Release 版の配置物\nshots/                     --shots の出力 (画面画像)\ndocs/manual/               機能説明書 (PDF・HTML・画像)"}
+      ]}
+    ]},
+    {"title": "機能仕様", "sections": [
+      {"title": "機能一覧", "blocks": [
+        {"table": {"head": ["機能 ID", "機能名", "概要", "主なクラス"], "widths": ["16mm", "36mm", "80mm", "48mm"], "rows": [
+          ["F-01", "DB 初期化", "DB が無ければ作成し AUTO_CLOSE を OFF、meta スキーマを作成。アプリが 0 件ならサンプルを作成", "DbInitializer, SampleApp"],
+          ["F-02", "アプリ管理", "アプリの新規作成・名前と説明の変更・削除 (スキーマとデータごと)", "AppRepository, MainForm"],
+          ["F-03", "アプリの書き出し/読み込み", "定義 (と任意でデータ) を JSON (*.ncapp.json) に保存、JSON から新しいアプリとして復元", "AppRepository.Export/Import"],
+          ["F-04", "デスクトップショートカット", "--run <アプリID> で起動する .lnk をデスクトップに作成", "MainForm.CreateShortcut"],
+          ["F-05", "DB 設計 (ER 図)", "テーブル・項目 (11 型) の追加・編集・削除・並べ替え・自動整列、参照の線表示", "DbDesignerView"],
+          ["F-06", "定義の検証", "物理名・重複・予約名・参照先・計算式・選択肢・文字数の検査", "DdlPlanner.Validate"],
+          ["F-07", "差分 DDL の計画と反映", "メタデータと sys.* の差分から DDL を順序どおりに作成し、確認後 1 トランザクションで反映。履歴を保存", "DdlPlanner, AppRepository.ApplyDdl"],
+          ["F-08", "改名の伝播", "列・表の物理名変更時に画面・レポート・ダッシュボード・通知の項目パスを書き換え", "RenameRefs"],
+          ["F-09", "データ一覧・直接編集", "表で一覧 (最大 5000 件)・検索・セル編集保存・行削除", "DataBrowserView, DataService"],
+          ["F-10", "CSV 取り込み/書き出し", "RFC 4180 形式。1 件でも誤りがあれば全件取り消し。参照は表示文字でも可", "DataService.ImportCsv, Csv"],
+          ["F-11", "画面設計", "部品 11 種の配置・整列・前面/背面・全項目の自動配置", "FormDesignerView, FormFactory"],
+          ["F-12", "画面の実行", "一覧+入力欄、新規/保存/削除/前後移動、ボタン動作 9 種、明細一覧", "RuntimeFormWindow"],
+          ["F-13", "レポート設計", "7 バンド、ラベル/フィールド/集計/線/枠、一覧表の自動作成", "ReportDesignerView, ReportFactory"],
+          ["F-14", "レポートの出力", "ページ割付け、印刷・PDF・ページごとの PNG・CSV", "ReportEngine, ReportPreviewForm"],
+          ["F-15", "ダッシュボード設計", "ウィジェット 6 種の配置、項目のドロップで分類/集計/系列を設定、実データで描画", "DashboardDesignerView"],
+          ["F-16", "ダッシュボード閲覧", "更新・自動更新・PNG 保存、グラフのダブルクリックで数値表と CSV", "DashboardViewerForm, BiEngine"],
+          ["F-17", "通知ルール設計", "きっかけ・条件・送り先・ひな形、プレビュー、条件に合うレコード、テスト送信、今すぐ定期チェック", "NotifyDesignerView"],
+          ["F-18", "通知の判定と送信", "追加/更新/削除時と定期チェックで通知を作成し、通知センターに記録、メール・Webhook に送信", "NotificationService"],
+          ["F-19", "通知センター", "一覧・既読/未読・すべて既読・削除・元のレコードを開く", "NotificationCenterForm"],
+          ["F-20", "通知の設定", "SMTP 設定 (パスワードは DPAPI)・テスト送信・Windows タスク登録/解除", "NotifySettingsForm"],
+          ["F-21", "常駐見張り", "画面を開いている間 1 分おきに定期チェック、新着をトレイのバルーンで表示", "NotificationWatcher"],
+          ["F-22", "起動引数モード", "--run / --shots / --notify-check", "Program, ScreenShots"]
+        ]}}
+      ]},
+      {"title": "アプリ管理・書き出し/読み込み (F-01〜F-04)", "blocks": [
+        {"table": {"head": ["機能", "入力", "処理", "出力・例外"], "widths": ["26mm", "34mm", "72mm", "48mm"], "rows": [
+          ["F-01", "接続文字列", "master に接続し DB_ID で存在確認、無ければ CREATE DATABASE。is_auto_close_on = 1 なら OFF。埋め込みの Schema.sql を GO で分割して実行。meta.Apps が 0 件なら SampleApp.Create、続いて UpgradeExisting (サンプルへの通知ルール追加は Settings のフラグ sample.notify.added で 1 回だけ)", "失敗時は「起動エラー」を表示して終了コード 1"],
+          ["F-02 作成", "名前・説明", "meta.Apps に INSERT し ID を得る。スキーマ名は app + ID 3 桁", "アプリ"],
+          ["F-02 削除", "アプリ ID", "app{ID:000} スキーマの外部キー → テーブル → スキーマを DROP、meta.Apps を DELETE (子は CASCADE)。1 トランザクション", "データも消える"],
+          ["F-03 書き出し", "アプリ ID・データ有無", "AppPackage {Format=\"NoCodeStudio.App/1\", App, Designs, Data} を JSON 化 (列挙型は文字列、インデント付き)", "*.ncapp.json"],
+          ["F-03 読み込み", "JSON", "Format が NoCodeStudio.App/ で始まるか確認。新しいアプリを作り、反映済み印を消して保存→DDL 計画→反映、デザインを INSERT、データは ID ごと投入 (制約を一時停止)", "形式違いは例外"],
+          ["F-04", "現在のアプリ", "WScript.Shell で <アプリ名>.lnk を作成。TargetPath=実行ファイル、Arguments=--run <ID>", "WScript.Shell が無ければ例外表示"]
+        ]}}
+      ]},
+      {"title": "DB 設計と反映 (F-05〜F-08)", "blocks": [
+        {"p": "DB 設計の保存操作 (「保存してDBに反映」) では、まず定義を検証し差分 DDL を計画して確認ダイアログ (DdlPreviewDialog) に表示する。利用者は「DBに反映して保存」または「定義だけ保存」を選べる。破壊的な手順 (列の削除・型変更・表の削除) は赤で示す。"},
+        {"table": {"head": ["機能", "入力", "処理", "出力・例外"], "widths": ["22mm", "34mm", "78mm", "46mm"], "rows": [
+          ["F-06 検証", "AppDef", "表・列の物理名は ^[A-Za-z][A-Za-z0-9_]{0,63}$。同一アプリ内の表名重複、同一表内の列名重複と予約名 (Id/CreatedAt/UpdatedAt) を禁止。参照型は参照先必須、計算式は変換可能であること、選択肢は 1 つ以上、テキスト/選択肢の最大文字数は 1〜4000", "エラー文の一覧 (計画しない)"],
+          ["F-07 計画", "AppDef、物理状態 (sys.tables / sys.columns / sys.foreign_keys)", "順序: スキーマ用意 → 不要な FK を外す → 表の改名 (sp_rename) → 新しい表 (Id IDENTITY PK・各列 NULL 可・CreatedAt/UpdatedAt) と計算列 → 既存表の列 (計算列を一旦外す → 列削除 → 改名 → 型変更 → 追加 → 計算列を付け直す) → 使われなくなった表を DROP → FK を追加 (FK_<表>_<列>、参照先 [Id])", "DdlPlan (Steps・Errors・Script)"],
+          ["F-07 反映", "DdlPlan", "全手順を 1 トランザクションで実行。失敗時はロールバックし、DdlHistory に失敗 (エラー文 2000 文字まで) を記録。成功時は反映済み印 (AppliedName / AppliedSignature) を更新して定義を保存し、手順があれば成功を記録", "失敗時は「<手順の説明>で失敗しました」"],
+          ["F-08 伝播", "旧/新の AppDef", "SaveTables の中で、表・列の物理名が変わっていればデザイン JSON の項目パスを列 Key 経由で新しい物理名に書き換える", "meta.Designs.Json を更新"]
+        ]}},
+        {"h3": "項目型と SQL Server の型"},
+        {"table": {"head": ["項目型 (FieldType)", "表示名", "物理型", "既定の入力部品"], "widths": ["34mm", "34mm", "56mm", "56mm"], "rows": [
+          ["Text", "テキスト", "NVARCHAR(Length 1〜4000)", "テキストボックス"],
+          ["LongText", "長文", "NVARCHAR(MAX)", "複数行テキスト"],
+          ["Integer", "整数", "INT", "数値"],
+          ["Decimal", "小数", "DECIMAL(18, Scale 0〜8)", "数値"],
+          ["Money", "金額", "DECIMAL(18,0)", "数値"],
+          ["Date", "日付", "DATE", "日付"],
+          ["DateTime", "日時", "DATETIME2(0)", "日付"],
+          ["YesNo", "はい/いいえ", "BIT", "チェックボックス"],
+          ["Choice", "選択肢", "NVARCHAR(Length)", "ドロップダウン"],
+          ["Lookup", "参照(リレーション)", "INT + 外部キー (参照先 [Id])", "ドロップダウン"],
+          ["Formula", "計算式", "計算列 (AS 式)", "数値"]
+        ]}}
+      ]},
+      {"title": "データ操作 (F-09〜F-10)", "blocks": [
+        {"table": {"head": ["機能", "入力", "処理", "出力・例外"], "widths": ["24mm", "32mm", "78mm", "46mm"], "rows": [
+          ["一覧", "テーブル・検索語", "参照列は ID と表示文字 (列名__表示) を返す。検索はテキスト系の列と参照先の表示に部分一致。既定 TOP 1000 (データ画面は 5000)", "DataTable"],
+          ["保存 (追加/更新)", "列名→値", "計算式以外の列ごとに ConvertInput で型変換 (カンマ・¥ を除去、金額は 0 桁、小数は Scale 桁で四捨五入)、文字数・選択肢・必須・参照先の存在を検査。追加は INSERT + SCOPE_IDENTITY、更新は指定列と UpdatedAt を UPDATE", "ValidationException (誤りの一覧)。更新 0 件は「既に削除されています」"],
+          ["削除", "ID", "DELETE。外部キー違反 (SqlException 547) は利用者向けの文に置換", "「他のテーブルから参照されているため削除できません」"],
+          ["CSV 取込", "CSV ファイル", "1 行目の見出しを物理名か表示名で列に対応。参照列は数値以外なら表示文字から ID を引く。全行を検査し、誤りが 1 件でもあれば何も入れない (誤りが 100 件を超えたら検査打ち切り)。誤りなしなら 1 トランザクションで INSERT", "(取込件数, 行番号付きエラー)"],
+          ["CSV 出力", "表示中の表", "RFC 4180 でエスケープ、見出しは表示名", "*.csv"]
+        ]}}
+      ]},
+      {"title": "画面・レポート・BI (F-11〜F-16)", "blocks": [
+        {"table": {"head": ["機能", "処理概要", "例外"], "widths": ["28mm", "108mm", "44mm"], "rows": [
+          ["F-11 画面設計", "部品をツールボックスまたは項目一覧からドロップ (項目はラベル+入力欄のセット)。入力欄の上に項目を落とすと読み書き先を差し替え。全項目の自動配置は FormFactory.AutoLayout (8px グリッド)", "画面名・テーブル未設定は保存不可"],
+          ["F-12 画面実行", "左に一覧 (ListColumns、空なら先頭 4 項目)、右に設計どおりの入力欄。検索は入力後 300ms で再読込。ボタン動作: 保存/新規/削除/前のレコード/次のレコード/画面を開く/レポートを開く/ダッシュボードを開く/閉じる。明細一覧は子テーブルを親 ID で絞り、追加/開く/削除", "親が未保存のときの明細追加は案内を表示"],
+          ["F-13 レポート設計", "7 バンドに部品を配置。明細へ項目を落とすとページヘッダーに見出しを自動付与、フッターへ数値項目を落とすと合計。バンド下端のドラッグで高さ変更。一覧表の自動作成 (ReportFactory.Tabular)", "レポート名・テーブル未設定は保存不可"],
+          ["F-14 レポート出力", "ReportEngine で 1/100 インチ単位の描画命令に割付け、ReportPainter (GDI+) で描画。PDF は Microsoft Print to PDF に印刷、PNG はページごと、CSV は使用項目の表", "プリンターが無ければ案内"],
+          ["F-15 ダッシュボード設計", "ウィジェットを置き、数値項目のドロップで「集計する項目(合計)」、それ以外で「分類(軸)」、Shift+ドロップで「系列」。設計中も BiEngine で実データを描画", "名前未設定は保存不可"],
+          ["F-16 閲覧", "更新・自動更新・PNG 保存。グラフのダブルクリックで分類×系列の数値表と CSV 出力", "集計エラーはウィジェット内に表示"]
+        ]}}
+      ]},
+      {"title": "通知 (F-17〜F-21)", "blocks": [
+        {"table": {"head": ["機能", "処理概要", "出力・例外"], "widths": ["26mm", "106mm", "48mm"], "rows": [
+          ["追加/更新時", "DataService.Save 後に Observer (NotificationService.Saved) を呼ぶ。有効でテーブルが一致するルールのうち、きっかけ (追加/更新/追加・更新) が合い、更新で「変化を見る項目」が指定されていれば前後の値が異なり、条件に合うものを通知", "見張り側の失敗は保存を止めず LastObserverError に残す"],
+          ["削除時", "削除前 (BeforeDelete) に条件判定と文面作成を行い、削除成功後に通知を作成", "同上"],
+          ["定期チェック", "RunSchedule: チェック時刻 (HH:mm、解釈できなければ 08:30) 以降で、Claim(notify.run.<アプリID>.<ルール名>, 当日日付) が取れたら実行。条件に合う各レコードについて、同ルール・同レコードの通知が既にあれば (毎日くり返すなら当日分があれば) 対象外", "作った通知の件数"],
+          ["通知作成 (Raise)", "meta.Notifications に INSERT (Delivery は「通知センター・デスクトップ」)。メール/Webhook が有効なら裏で送信し、結果 (送信済/失敗) を Delivery に追記 (1000 文字まで)", "送信の例外は投げず結果に記録"],
+          ["文面", "{項目} を値に置換 (表示名・物理名、参照のパスも可)。ほかに {ID} {今日} {現在} {通知名} {テーブル}。不明な {…} はそのまま", "-"],
+          ["常駐見張り", "Timer 60 秒で RunSchedule、新着のうちデスクトップ表示ありをトレイのバルーンに表示。トレイメニュー: 通知センターを開く / 今すぐ定期チェック", "自動撮影中は表示しない"]
+        ]}}
+      ]}
+    ]},
+    {"title": "画面仕様", "sections": [
+      {"title": "画面一覧", "blocks": [
+        {"table": {"head": ["画面 ID", "画面名", "クラス / ファイル", "役割"], "widths": ["16mm", "40mm", "62mm", "62mm"], "rows": [
+          ["SC-01", "スタジオ (メイン)", "MainForm (MainForm.cs)", "アプリ選択・ツリー・中央の設計画面・ツールバー・状態表示"],
+          ["SC-02", "DB設計", "DbDesignerView (Designers/DbDesignerView.cs)", "ER 図でテーブル・項目を設計"],
+          ["SC-03", "反映する SQL の確認", "DdlPreviewDialog (同上)", "差分 DDL の確認・反映/定義だけ保存"],
+          ["SC-04", "DB への反映履歴", "DbDesignerView.ShowHistory の Form", "meta.DdlHistory の一覧"],
+          ["SC-05", "参照先テーブルの選択", "DbDesignerView.ChooseTable の Form", "参照型を追加するときの参照先選択"],
+          ["SC-06", "データ", "DataBrowserView (Runtime/DataBrowserView.cs)", "一覧・直接編集・CSV"],
+          ["SC-07", "画面設計", "FormDesignerView", "入力画面の部品配置"],
+          ["SC-08", "レポート設計", "ReportDesignerView", "バンドと部品の配置"],
+          ["SC-09", "一覧表を自動作成", "ReportDesignerView.AutoBuild の Form", "レポートに出す項目の選択"],
+          ["SC-10", "ダッシュボード設計", "DashboardDesignerView", "ウィジェットの配置と設定"],
+          ["SC-11", "通知設計", "NotifyDesignerView", "通知ルールとプレビュー"],
+          ["SC-12", "条件に合うレコード", "NotifyDesignerView.ShowMatches の Form", "現在条件に合うレコードの一覧"],
+          ["SC-13", "新しい○○", "MainForm.CreateDesign の Form", "画面/レポート/ダッシュボード/通知の名前とテーブルを指定して作成"],
+          ["SC-14", "1 行入力", "Ui.Prompt", "名前の入力・変更"],
+          ["SC-15", "アプリのメニュー (実行)", "AppRunnerForm (Runtime/AppRunnerForm.cs)", "画面・レポート・ダッシュボードをタイルで並べる入口"],
+          ["SC-16", "入力画面 (実行)", "RuntimeFormWindow", "設計した画面の実行"],
+          ["SC-17", "レポートの印刷プレビュー", "ReportPreviewForm (Runtime/ReportPreviewForm.cs)", "ページ表示・印刷・PDF/PNG/CSV"],
+          ["SC-18", "ダッシュボード閲覧", "DashboardViewerForm", "グラフの閲覧・PNG"],
+          ["SC-19", "○○ の数値", "DashboardViewerForm 内の Form", "ウィジェットの数値表と CSV 出力"],
+          ["SC-20", "通知センター", "NotificationCenterForm (Runtime/Notifications.cs)", "通知の一覧と操作"],
+          ["SC-21", "通知の設定", "NotifySettingsForm (同上)", "SMTP とタスク登録"],
+          ["SC-22", "タスクトレイ通知", "NotificationWatcher (同上)", "バルーン表示とトレイメニュー"],
+          ["-", "標準ダイアログ", "OpenFileDialog / SaveFileDialog / FolderBrowserDialog / MessageBox", "JSON・CSV の選択、PDF・PNG・CSV の保存先、確認・エラー表示"]
+        ]}}
+      ]},
+      {"title": "画面遷移", "blocks": [
+        {"table": {"head": ["遷移元", "操作", "遷移先"], "widths": ["40mm", "80mm", "60mm"], "rows": [
+          ["起動 (引数なし)", "-", "SC-01 スタジオ"],
+          ["起動 --run <ID>", "-", "SC-15 アプリのメニュー"],
+          ["SC-01", "ツリー「DB設計」/「データ」の表/各デザイン", "中央に SC-02 / SC-06 / SC-07 / SC-08 / SC-10 / SC-11"],
+          ["SC-01", "ツリー「＋ 新規作成…」・右クリック「新規作成…」", "SC-13 → 作成したデザイナー"],
+          ["SC-01", "▶ アプリを実行 (F5)", "SC-15"],
+          ["SC-01", "🔔 通知センター / 通知の設定", "SC-20 / SC-21"],
+          ["SC-01", "右クリック「実行して確認」", "SC-16 / SC-17 / SC-18 (種類に応じて)"],
+          ["SC-02", "保存してDBに反映 / SQLを確認 / 変更履歴", "SC-03 / SC-03 / SC-04"],
+          ["SC-07 / SC-08 / SC-10", "プレビュー / 表示", "SC-16 / SC-17 / SC-18"],
+          ["SC-15", "タイルをクリック、🔔 通知センター", "SC-16 / SC-17 / SC-18、SC-20"],
+          ["SC-16", "ボタン (画面/レポート/ダッシュボードを開く)", "SC-16 / SC-17 / SC-18"],
+          ["SC-18", "グラフをダブルクリック", "SC-19"],
+          ["SC-20", "元のレコードを開く (ダブルクリック)", "SC-16 (そのテーブルの画面)"]
+        ]}}
+      ]},
+      {"title": "主な画面イメージ", "break": true, "blocks": [
+        {"p": "以下の画像は --shots で撮影した既存の画像 (shots フォルダー) である。撮影後に変更されたソースは DbInitializer.cs (AUTO_CLOSE の設定) だけで、画面のコードは変わっていない。"},
+        {"img": "img/01_スタジオ_はじめに.png", "cap": "SC-01 スタジオ", "desc": "上部にアプリ選択とツールバー (新しいアプリ・書き出し・アプリを実行・通知センター等)、左にツリー (DB設計・データ・画面・レポート・ダッシュボード・通知)、中央に設計画面、下に状態表示と接続先が並ぶ。", "width": "88%"},
+        {"img": "img/02_DB設計_ER図と計算式の項目.png", "cap": "SC-02 DB設計", "desc": "左のツールボックスから型をテーブルにドラッグして項目を足す。中央が ER 図、右のプロパティで物理名・表示名・型・計算式などを編集する。", "width": "88%"},
+        {"img": "img/04_DB設計_反映前のSQL確認.png", "cap": "SC-03 反映する SQL の確認", "desc": "実行する手順の一覧と SQL を表示する。データが消える・変わる可能性のある手順は赤で示し、「DBに反映して保存」か「定義だけ保存」を選ぶ。", "width": "80%"},
+        {"img": "img/05_データ_受注の一覧と直接編集.png", "cap": "SC-06 データ", "desc": "テーブルのデータを表で表示し、セルを直接編集して「変更を保存」する。検索・行削除・CSV 取込/出力ができる。", "width": "88%"},
+        {"img": "img/06_画面設計_受注入力.png", "cap": "SC-07 画面設計", "desc": "部品と項目を配置する設計面。右のプロパティで部品の項目・ボタン動作・明細一覧の子テーブルなどを設定する。", "width": "88%"},
+        {"img": "img/08_レポート設計_バンドと項目.png", "cap": "SC-08 レポート設計", "desc": "用紙を 7 種のバンドに分け、ラベル・フィールド・集計・線・枠を置く。バンドの下端をドラッグして高さを変える。", "width": "88%"},
+        {"img": "img/09_ダッシュボード設計_月別売上を選択.png", "cap": "SC-10 ダッシュボード設計", "desc": "ウィジェットを置き、項目をドロップして分類・集計・系列を決める。設計中も実データで描画される。", "width": "88%"},
+        {"img": "img/10_通知設計_納期が近い受注.png", "cap": "SC-11 通知設計", "desc": "右でテーブル・きっかけ・条件・送り先を設定し、左の項目をタイトル・本文へドラッグして差し込む。下に実データでのプレビューが出る。", "width": "88%"},
+        {"img": "img/11_実行_アプリのメニュー.png", "cap": "SC-15 アプリのメニュー", "desc": "作ったアプリの画面・レポート・ダッシュボードをタイルで並べる。最新の定義の読み直しと通知センターへのリンクがある。", "width": "80%"},
+        {"img": "img/12_実行_受注入力と明細一覧.png", "cap": "SC-16 入力画面 (実行)", "desc": "左が一覧、右が設計した入力欄と明細一覧。上部のボタンで新規・保存・削除・前後移動を行う。", "width": "88%"},
+        {"img": "img/14_実行_レポートの印刷プレビュー.png", "cap": "SC-17 レポートの印刷プレビュー", "desc": "割り付けたページを表示し、印刷・PDF・PNG・CSV に出力する。ページ送りと再読込ができる。", "width": "80%"},
+        {"img": "img/16_実行_売上ダッシュボード.png", "cap": "SC-18 ダッシュボード閲覧", "desc": "KPI と各グラフを表示する。グラフをダブルクリックすると数値の表を開ける。", "width": "88%"},
+        {"img": "img/17_通知センター.png", "cap": "SC-20 通知センター", "desc": "届いた通知の一覧・本文・送り先の結果を表示し、既読/未読の切替・削除・元のレコードを開く操作ができる。", "width": "80%"},
+        {"img": "img/18_通知の設定.png", "cap": "SC-21 通知の設定", "desc": "SMTP サーバー・ポート・STARTTLS・差出人・ユーザー名・パスワードとテスト送信、Windows のタスクへの登録/解除を行う。", "width": "64%"}
+      ]},
+      {"title": "主な入力項目の検証規則", "blocks": [
+        {"table": {"head": ["対象", "規則", "メッセージ (要旨)"], "widths": ["34mm", "86mm", "60mm"], "rows": [
+          ["表・列の物理名", "英字で始まる英数字と _、64 文字以内", "英字で始まる英数字と _ (64 文字以内) にしてください"],
+          ["列の物理名", "同一表内で重複不可、Id/CreatedAt/UpdatedAt は予約", "重複しているか、予約された名前です"],
+          ["参照型", "参照先テーブル必須", "参照先テーブルを選んでください"],
+          ["計算式", "列参照 [名前]・数値・文字列 ('…' か「…」)・+ - * / % ,・比較演算子 (= < > <= >= <>)・かっこ・許可関数 (ROUND ABS ISNULL COALESCE YEAR MONTH DAY DATEDIFF DATEADD LEN UPPER LOWER CONCAT CEILING FLOOR IIF)・TODAY()・日付部分名のみ。計算式項目の参照は不可", "使えない文字 / 項目がありません / かっこの数が合いません 等"],
+          ["選択肢型", "候補 1 つ以上 (改行・カンマ区切り)", "選択肢を 1 つ以上入れてください"],
+          ["最大文字数", "テキスト・選択肢は 1〜4000", "最大文字数は 1〜4000 です"],
+          ["データ入力", "必須・型変換・文字数・選択肢・参照先の存在", "「項目」は必須です / として読めません / 参照先がありません"],
+          ["デザイン名", "空不可、同じ種類で重複不可", "○○名を入れてください 等"],
+          ["通知", "メール有効時は宛先必須、Webhook 有効時は絶対 URL、変化を見る項目は自テーブルの列", "メールの宛先を入れてください 等"],
+          ["Webhook 送信", "http または https の絶対 URL のみ", "送信結果に失敗を記録"]
+        ]}}
+      ]}
+    ]},
+    {"title": "データ仕様", "sections": [
+      {"title": "データベースとスキーマ", "blocks": [
+        {"items": [
+          ["データベース", "NoCodeStudioDb (接続文字列の Database。初回起動で作成)。テストは NoCodeStudioDb_Test"],
+          ["meta スキーマ", "アプリの定義・デザイン・反映履歴・設定・通知を保存する 7 テーブルと索引 1 つ。作成スクリプトは Core に埋め込んだ Data/Schema.sql (IF OBJECT_ID … IS NULL で冪等)"],
+          ["app### スキーマ", "アプリごとに app + ID 3 桁 (例 app001)。利用者が DB 設計で作ったテーブルを置く"]
+        ], "head": "対象"}
+      ]},
+      {"title": "meta.Apps (アプリ)", "blocks": [
+        {"table": {"head": ["列名", "型", "NULL", "キー・既定", "説明"], "widths": ["30mm", "34mm", "12mm", "40mm", "64mm"], "rows": [
+          ["Id", "INT IDENTITY(1,1)", "不可", "PK", "アプリ ID (スキーマ名の番号)"],
+          ["Name", "NVARCHAR(100)", "不可", "", "アプリ名"],
+          ["Description", "NVARCHAR(1000)", "不可", "既定 N''", "説明"],
+          ["CreatedAt", "DATETIME2(0)", "不可", "既定 SYSDATETIME()", "作成日時"],
+          ["UpdatedAt", "DATETIME2(0)", "不可", "既定 SYSDATETIME()", "更新日時 (改名・テーブル保存で更新)"]
+        ]}}
+      ]},
+      {"title": "meta.Tables (テーブル定義)", "blocks": [
+        {"table": {"head": ["列名", "型", "NULL", "キー・既定", "説明"], "widths": ["30mm", "34mm", "12mm", "40mm", "64mm"], "rows": [
+          ["Id", "INT IDENTITY(1,1)", "不可", "PK", "内部 ID"],
+          ["AppId", "INT", "不可", "FK → meta.Apps(Id) ON DELETE CASCADE", "所属アプリ"],
+          ["TableKey", "CHAR(32)", "不可", "UQ (AppId, TableKey)", "改名しても変わらない識別子 (GUID の N 形式)"],
+          ["Name", "NVARCHAR(64)", "不可", "", "物理名"],
+          ["DisplayName", "NVARCHAR(100)", "不可", "", "表示名"],
+          ["DisplayColumn", "NVARCHAR(64)", "不可", "既定 N''", "参照されたときに表示する列 (空なら最初のテキスト列)"],
+          ["X", "INT", "不可", "既定 0", "ER 図上の X 座標"],
+          ["Y", "INT", "不可", "既定 0", "ER 図上の Y 座標"],
+          ["AppliedName", "NVARCHAR(64)", "可", "", "DB に反映済みの物理名。NULL は未反映"],
+          ["SortOrder", "INT", "不可", "既定 0", "並び順"]
+        ]}}
+      ]},
+      {"title": "meta.Columns (項目定義)", "blocks": [
+        {"table": {"head": ["列名", "型", "NULL", "キー・既定", "説明"], "widths": ["30mm", "34mm", "12mm", "40mm", "64mm"], "rows": [
+          ["Id", "INT IDENTITY(1,1)", "不可", "PK", "内部 ID"],
+          ["TableId", "INT", "不可", "FK → meta.Tables(Id) ON DELETE CASCADE", "所属テーブル"],
+          ["ColumnKey", "CHAR(32)", "不可", "", "改名しても変わらない識別子"],
+          ["Name", "NVARCHAR(64)", "不可", "", "物理名"],
+          ["DisplayName", "NVARCHAR(100)", "不可", "", "表示名"],
+          ["FieldType", "NVARCHAR(20)", "不可", "", "項目型 (Text 等 11 種の名前)"],
+          ["Required", "BIT", "不可", "既定 0", "必須"],
+          ["Length", "INT", "不可", "既定 100", "最大文字数 (テキスト・選択肢)"],
+          ["Scale", "INT", "不可", "既定 2", "小数点以下桁数"],
+          ["Choices", "NVARCHAR(MAX)", "不可", "既定 N''", "選択肢 (1 行に 1 つ)"],
+          ["RefTableKey", "CHAR(32)", "可", "", "参照型の参照先 TableKey"],
+          ["Expression", "NVARCHAR(1000)", "不可", "既定 N''", "計算式"],
+          ["AppliedName", "NVARCHAR(64)", "可", "", "反映済みの物理名"],
+          ["AppliedSignature", "NVARCHAR(1200)", "可", "", "反映時の型の指紋 (物理型、計算式は F: + 変換後の式)"],
+          ["SortOrder", "INT", "不可", "既定 0", "並び順"]
+        ]}}
+      ]},
+      {"title": "meta.Designs (画面・レポート・ダッシュボード・通知)", "blocks": [
+        {"table": {"head": ["列名", "型", "NULL", "キー・既定", "説明"], "widths": ["30mm", "34mm", "12mm", "40mm", "64mm"], "rows": [
+          ["Id", "INT IDENTITY(1,1)", "不可", "PK", "内部 ID"],
+          ["AppId", "INT", "不可", "FK → meta.Apps(Id) ON DELETE CASCADE", "所属アプリ"],
+          ["Kind", "NVARCHAR(20)", "不可", "UQ (AppId, Kind, Name)", "form / report / dashboard / notify"],
+          ["Name", "NVARCHAR(100)", "不可", "同上", "デザイン名"],
+          ["Json", "NVARCHAR(MAX)", "不可", "", "定義の JSON (FormDef / ReportDef / DashboardDef / NotifyDef)"],
+          ["UpdatedAt", "DATETIME2(0)", "不可", "既定 SYSDATETIME()", "更新日時"]
+        ]}}
+      ]},
+      {"title": "meta.DdlHistory・meta.Settings・meta.Notifications", "blocks": [
+        {"h3": "meta.DdlHistory (DB への反映履歴)"},
+        {"table": {"head": ["列名", "型", "NULL", "キー・既定", "説明"], "widths": ["30mm", "34mm", "12mm", "40mm", "64mm"], "rows": [
+          ["Id", "INT IDENTITY(1,1)", "不可", "PK", "内部 ID"],
+          ["AppId", "INT", "不可", "(FK なし)", "対象アプリ"],
+          ["ExecutedAt", "DATETIME2(0)", "不可", "既定 SYSDATETIME()", "実行日時"],
+          ["StepCount", "INT", "不可", "", "手順数"],
+          ["Succeeded", "BIT", "不可", "", "成功 1 / 失敗 0"],
+          ["Script", "NVARCHAR(MAX)", "不可", "", "実行した SQL (手順を GO でつないだもの)"],
+          ["ErrorMessage", "NVARCHAR(2000)", "不可", "既定 N''", "失敗時のエラー文"]
+        ]}},
+        {"h3": "meta.Settings (設定・排他キー)"},
+        {"table": {"head": ["列名", "型", "NULL", "キー・既定", "説明"], "widths": ["30mm", "34mm", "12mm", "40mm", "64mm"], "rows": [
+          ["SettingKey", "NVARCHAR(200)", "不可", "PK", "キー。smtp (SMTP 設定 JSON)、notify.run.<アプリID>.<ルール名> (定期チェックの実行日)、sample.notify.added (サンプル更新済み印)"],
+          ["Value", "NVARCHAR(MAX)", "不可", "", "値"]
+        ]}},
+        {"h3": "meta.Notifications (通知センター)"},
+        {"table": {"head": ["列名", "型", "NULL", "キー・既定", "説明"], "widths": ["30mm", "34mm", "12mm", "40mm", "64mm"], "rows": [
+          ["Id", "BIGINT IDENTITY(1,1)", "不可", "PK", "通知 ID"],
+          ["AppId", "INT", "不可", "FK → meta.Apps(Id) ON DELETE CASCADE", "アプリ"],
+          ["RuleName", "NVARCHAR(100)", "不可", "", "通知ルール名"],
+          ["TableKey", "CHAR(32)", "不可", "", "対象テーブル"],
+          ["RecordId", "INT", "可", "", "対象レコード ID"],
+          ["Title", "NVARCHAR(400)", "不可", "", "タイトル"],
+          ["Body", "NVARCHAR(MAX)", "不可", "", "本文"],
+          ["Desktop", "BIT", "不可", "既定 0", "デスクトップ表示の対象か"],
+          ["IsRead", "BIT", "不可", "既定 0", "既読"],
+          ["Delivery", "NVARCHAR(1000)", "不可", "既定 N''", "送り先と結果 (例: 通知センター・デスクトップ・メール: 送信済)"],
+          ["CreatedAt", "DATETIME2(0)", "不可", "既定 SYSDATETIME()", "作成日時"]
+        ]}},
+        {"p": "索引: IX_meta_Notifications_Rule (AppId, RuleName, RecordId, CreatedAt)。定期チェックの「通知済みか」の判定に使う。"}
+      ]},
+      {"title": "利用者テーブル (app### スキーマ)", "blocks": [
+        {"p": "DB 設計から作る各テーブルは次の共通列を持つ。利用者の項目は計算式以外すべて NULL 可で作成し、必須は入力時の検査で担保する。"},
+        {"table": {"head": ["列名", "型", "NULL", "キー・既定", "説明"], "widths": ["30mm", "40mm", "12mm", "40mm", "58mm"], "rows": [
+          ["Id", "INT IDENTITY(1,1)", "不可", "PK", "レコード ID"],
+          ["(利用者の項目)", "項目型に応じた型 (3.3 節の表)", "可", "参照型は FK_<表>_<列> → 参照先 [Id]", "計算式は計算列"],
+          ["CreatedAt", "DATETIME2(0)", "不可", "既定 SYSDATETIME()", "登録日時"],
+          ["UpdatedAt", "DATETIME2(0)", "不可", "既定 SYSDATETIME()", "更新日時 (更新時に SYSDATETIME())"]
+        ]}},
+        {"h3": "サンプルアプリ「顧客・受注管理(サンプル)」のテーブル"},
+        {"table": {"head": ["テーブル (表示名)", "項目 (物理名:表示名:型)"], "widths": ["36mm", "144mm"], "rows": [
+          ["Customer (顧客)", "Name:顧客名:テキスト必須 / Region:地域:選択肢 (北海道〜九州 7 区分) / Rank:ランク:選択肢 A・B・C / Phone:電話番号:テキスト20 / Email:メール:テキスト / Since:取引開始日:日付 / Note:備考:長文"],
+          ["Product (商品)", "Name:商品名:テキスト必須 / Category:分類:選択肢 (ハードウェア・ソフトウェア・サービス・消耗品) / UnitPrice:単価:金額必須 / OnSale:販売中:はい/いいえ"],
+          ["SalesOrder (受注)", "OrderNo:受注番号:テキスト20必須 / OrderDate:受注日:日付必須 / Customer:顧客:参照必須 / Status:状況:選択肢 (見積・受注・出荷済・請求済・キャンセル)必須 / DueDate:納期:日付 / Note:備考:長文"],
+          ["OrderLine (受注明細)", "SalesOrder:受注:参照必須 / Product:商品:参照必須 / Qty:数量:整数必須 / UnitPrice:単価:金額必須 / Amount:金額:計算式 ISNULL([数量],0)*ISNULL([単価],0)"]
+        ]}},
+        {"p": "サンプルには画面 4 (顧客入力・商品入力・受注入力・受注明細入力)、レポート 2 (顧客別 受注明細一覧・顧客台帳 (横向き))、ダッシュボード 1 (売上ダッシュボード、ウィジェット 9)、通知 3 (納期が近い受注・新しい受注・キャンセル発生) が含まれる。"}
+      ]},
+      {"title": "ER の関係", "blocks": [
+        {"table": {"head": ["親", "子", "多重度", "削除時"], "widths": ["44mm", "54mm", "26mm", "56mm"], "rows": [
+          ["meta.Apps", "meta.Tables / meta.Designs / meta.Notifications", "1 : 多", "CASCADE"],
+          ["meta.Tables", "meta.Columns", "1 : 多", "CASCADE"],
+          ["meta.Apps", "meta.DdlHistory", "1 : 多 (論理のみ)", "FK なし (履歴は残る)"],
+          ["参照先の利用者テーブル", "参照型の列を持つ利用者テーブル", "1 : 多", "NO ACTION (参照中は削除不可)"],
+          ["meta.Tables.TableKey", "meta.Columns.RefTableKey / Designs.Json 内の TableKey", "論理参照", "-"]
+        ]}}
+      ]},
+      {"title": "ファイル形式", "blocks": [
+        {"table": {"head": ["ファイル", "形式", "項目"], "widths": ["36mm", "34mm", "110mm"], "rows": [
+          ["appsettings.json", "JSON (実行フォルダー)", "ConnectionString。無い・壊れているときは既定値で動き、無ければ既定値で作成する"],
+          ["*.ncapp.json", "JSON (書き出し)", "Format (\"NoCodeStudio.App/1\")、App {Id, Name, Description, Tables[ {Id, Key, Name, DisplayName, DisplayColumn, X, Y, AppliedName, Columns[ {Id, Key, Name, DisplayName, Type, Required, Length, Scale, Choices, RefTableKey, Expression, AppliedName, AppliedSignature} ]} ]}、Designs[ {Id, AppId, Kind, Name, Json, UpdatedAt} ]、Data {TableKey: [ {列名: 値} ]}。列挙型は文字列"],
+          ["FormDef (Json)", "JSON", "Name, TableKey, Width(640), Height(420), ListColumns, Controls[ {Kind, X, Y, W, H, Text, Field, ReadOnly, Action, Target, ChildTableKey, ChildForm, FontSize, Bold, ForeColor, BackColor} ]"],
+          ["ReportDef (Json)", "JSON", "Name, TableKey, GroupBy, SortBy, SortDesc, Filters[ {Field, Op, Value} ], Orientation, Margin(40), Zebra, Bands[ {Kind, Height, Items[ {Kind, X, Y, W, H, Text, Field, Func, Format, FontSize, Bold, Align, Border, BackColor} ]} ]"],
+          ["DashboardDef (Json)", "JSON", "Name, Width(1100), Height(700), Widgets[ {Kind, Title, X, Y, W, H, TableKey, Dimension, DateGroup, Series, Func, Measure, Filters, Sort, TopN, Format, ShowValues} ]"],
+          ["NotifyDef (Json)", "JSON", "Name, Enabled, TableKey, Trigger, WatchField, ScheduleTime(08:30), RepeatDaily, Filters, Desktop, Email, EmailTo, Webhook, WebhookUrl, WebhookFormat, Title, Body"],
+          ["smtp (Settings の値)", "JSON", "Host, Port(587), Ssl(true), From, User, Password (DPAPI CurrentUser で暗号化し Base64)"],
+          ["CSV (取込/出力)", "RFC 4180", "1 行目が見出し (物理名か表示名)。ダブルクォート・改行入りセル対応"],
+          ["PDF / PNG", "Microsoft Print to PDF / PNG", "レポートは 1 ファイルの PDF・ページごとの PNG、ダッシュボードは 1 枚の PNG"],
+          ["--shots の出力", "PNG + result.txt", "各画面の画像と OK/NG の記録 (failures=件数)"]
+        ]}}
+      ]},
+      {"title": "保存先", "blocks": [
+        {"items": [
+          ["定義・データ・通知・設定", "SQL Server の NoCodeStudioDb"],
+          ["接続設定", "実行フォルダーの appsettings.json"],
+          ["書き出し・CSV・PDF・PNG", "利用者が保存ダイアログで選んだ場所"],
+          ["ショートカット", "デスクトップ (<アプリ名>.lnk)"],
+          ["スケジュール", "Windows タスク「NoCodeStudio 通知チェック」"]
+        ], "head": "保存対象"}
+      ]}
+    ]},
+    {"title": "外部インターフェース", "sections": [
+      {"title": "コマンドライン引数", "blocks": [
+        {"table": {"head": ["引数", "動作", "終了コード"], "widths": ["40mm", "100mm", "40mm"], "rows": [
+          ["(なし)", "DB を準備してスタジオ (MainForm) を開く", "0"],
+          ["--run <アプリID>", "指定アプリを読み込み AppRunnerForm だけを開く (デスクトップのショートカット用)", "0 / 読み込み失敗で 1"],
+          ["--shots [<フォルダ>]", "各デザイナーと実行画面を画面外で開き DrawToBitmap で PNG 保存 (省略時は実行フォルダーの shots)", "ScreenShots.Run の戻り値"],
+          ["--notify-check", "時刻が来た定期チェックを実行し、送信完了を最大 60 秒待つ。デスクトップ表示ありの新着があればバルーンを約 12 秒表示して終了", "0"]
+        ]}},
+        {"note": "DB の準備 (EnsureDatabase) はどの引数でも最初に行い、失敗すると「起動エラー」を表示して終了コード 1 を返す。"}
+      ]},
+      {"title": "外部サービス", "blocks": [
+        {"table": {"head": ["相手", "方式", "内容"], "widths": ["34mm", "40mm", "106mm"], "rows": [
+          ["SQL Server", "ADO.NET (Microsoft.Data.SqlClient)", "全 SQL をパラメータ化。識別子は検証済みの名前を [] で囲む。CommandTimeout 120 秒 (DDL・アプリ削除は 300 秒)"],
+          ["SMTP サーバー", "System.Net.Mail.SmtpClient", "Host・Port・EnableSsl (STARTTLS)・資格情報。Timeout 20 秒。宛先はカンマ区切りで複数"],
+          ["Teams (ワークフローの Webhook)", "HTTP POST (JSON)", "{type:\"message\", attachments:[{contentType:\"application/vnd.microsoft.card.adaptive\", content: AdaptiveCard 1.4 (タイトル太字・本文の TextBlock)}]}"],
+          ["Slack・汎用 Webhook", "HTTP POST (JSON)", "{\"text\": \"*タイトル*\\n本文\"}"],
+          ["HttpClient 共通", "-", "Timeout 20 秒。http/https 以外の URL には送らない"],
+          ["Windows タスク", "schtasks.exe", "登録: /Create /F /SC MINUTE /MO 15 /TN \"NoCodeStudio 通知チェック\" /TR \"<exe> --notify-check\"。解除: /Delete。状態確認: /Query"],
+          ["WScript.Shell (COM)", "CreateShortcut", "デスクトップショートカットの作成"],
+          ["Microsoft Print to PDF", "PrintDocument", "レポートの PDF 保存"]
+        ]}},
+        {"note": "Web API (HTTP サーバー) は持たない。外部から本システムを呼び出す手段はコマンドライン引数だけである。"}
+      ]}
+    ]},
+    {"title": "処理仕様", "sections": [
+      {"title": "項目パスと SQL の組み立て", "blocks": [
+        {"ul": [
+          "項目は内部で物理名のパス (例 SalesOrder.Customer.Region) で持ち、画面には表示名のパス (受注.顧客.地域) で見せる (DesignContext)。",
+          "FieldCatalog は参照を指定の段数まで辿って項目一覧を作る。参照で終わるパスの値は参照先の表示列 (DisplayColumn → 最初のテキスト列 → 参照以外の最初の列) になる。",
+          "SqlSource.Expr はパス上の参照ごとに LEFT JOIN を 1 回だけ追加 (別名 j1, j2…) し、基準表の別名は t0。",
+          "抽出条件 (FilterOp 9 種: 等しい・等しくない・より大きい・以上・より小さい・以下・含む・空・空でない) は WHERE 句に変換し、値はすべて @p0… のパラメータにする。「含む」は LIKE (% _ [ \\ をエスケープ)。テキストの「空」は NULL または空文字。",
+          "日付の相対値: 今日・昨日・今月・先月・今年・昨年/去年、「今日+N」「今日-N」「N日後」「N日前」を範囲 [From, To) に変換し、演算子に応じた比較にする。"
+        ]}
+      ]},
+      {"title": "計算式の変換 (FormulaTranslator)", "blocks": [
+        {"p": "字句を 1 つずつ読み、許可したものだけを SQL Server の計算列の式に変換する。[名前] は物理名または表示名で列を探し (Id も可)、文字列は N'…' (内部の ' は '' に)、TODAY() は CAST(GETDATE() AS DATE) にする。関数名と日付部分名 (YEAR QUARTER MONTH WEEK DAY HOUR MINUTE) は大文字にそろえる。それ以外の語・文字はエラーにする。"}
+      ]},
+      {"title": "BI 集計 (BiEngine)", "blocks": [
+        {"ul": [
+          "集計: 件数は COUNT(*)、合計/平均/最大/最小は CAST(式 AS DECIMAL(38,6)) に SUM/AVG/MAX/MIN。数値以外の項目は件数以外で集計できない。",
+          "KPI または分類なしは 1 値。分類ありは GROUP BY 分類[, 系列]。円グラフは系列を使わない。",
+          "日付の分類: 年 YYYY / 四半期 YYYY-Qn / 月 YYYY-MM / 日 YYYY-MM-DD / そのまま (日付は日、日時は秒まで)。はい/いいえは「はい」「いいえ」、NULL は「(空)」。",
+          "系列は合計の大きい順に最大 8 (超えたら上位 7 + 「その他」。平均は「その他」にまとめず除外)。",
+          "分類の並び順: 分類の昇順 (数値の分類は数値順、「(空)」は最後) / 値の大きい順 / 値の小さい順。上位件数 N を超えた分は「その他」にまとめる (平均以外)。"
+        ]}
+      ]},
+      {"title": "レポート割付け (ReportEngine)", "blocks": [
+        {"ul": [
+          "単位は 1/100 インチ。A4 縦 827×1169、横 1169×827。本文幅 = 用紙幅 − 余白×2。",
+          "割付け順: レポートヘッダー (1 ページ目のみ、ページヘッダーより上) → (グループヘッダー → 明細… → グループフッター)… → レポートフッター。ページヘッダー/フッターは毎ページ。",
+          "入らないバンドは次ページへ送る (グループヘッダーは明細 1 行分と一緒に収まるか確認)。明細は縞模様 (#F2F4F7) を任意で付ける。",
+          "集計部品は対象行 (グループ内またはレポート全体) に対し件数/合計/平均/最大/最小を計算する。",
+          "ラベルの差し込み: {Page} {Pages} (全ページ確定後に置換)、{Today} (yyyy/MM/dd)、{Now} (yyyy/MM/dd HH:mm)、{Group} (グループの値)。",
+          "書式は .NET の書式文字列 (ja-JP)。不正な書式は型に応じた既定書式に戻す。"
+        ]}
+      ]},
+      {"title": "通知の状態と重複防止", "blocks": [
+        {"ul": [
+          "通知は作成時に未読 (IsRead=0)。通知センターで既読/未読を切り替え、削除できる。",
+          "定期チェックの多重実行防止: meta.Settings に MERGE WITH (HOLDLOCK) で「キー = 当日日付」を書き込み、更新行数が 1 以上だったプロセスだけが実行する (複数の画面・タスクが同時に動いても 1 日 1 回)。",
+          "レコード単位の重複防止: 同アプリ・同ルール・同レコードの通知が meta.Notifications に既にあれば対象外。「毎日くり返す」なら当日 0 時以降の通知だけを見る。"
+        ]}
+      ]},
+      {"title": "元に戻す・変更検知", "blocks": [
+        {"p": "各デザイナー (DesignerBase) は現在の定義を JSON にして状態を比較し、変化があれば元に戻す履歴に積み「変更あり」にする。Ctrl+Z / Ctrl+Y で戻す・やり直す。未保存のまま別の画面へ移る・閉じる・実行するときは保存するか確認する。"}
+      ]}
+    ]},
+    {"title": "非機能", "sections": [
+      {"title": "性能", "blocks": [
+        {"ul": [
+          "一覧の取得件数: DataService.List の既定 1000 件、データ画面は 5000 件、参照のドロップダウン候補は 5000 件まで。",
+          "SQL Server Express の AUTO_CLOSE を OFF にして、起動のたびの DB 再オープン待ちを避ける。",
+          "メール・Webhook の送信は既定で裏で行い、画面操作を止めない (スタジオ終了時は最大 10 秒待つ)。",
+          "性能の数値目標・測定結果はコードからは確認できない。"
+        ]}
+      ]},
+      {"title": "セキュリティ", "blocks": [
+        {"table": {"head": ["観点", "実装"], "widths": ["36mm", "144mm"], "rows": [
+          ["認証", "アプリ内の認証は無い。SQL Server へは Windows 統合認証 (Integrated Security=True) で接続する"],
+          ["権限", "アプリ内の権限区分は無い。DB 上の権限は接続ユーザーの権限に従う"],
+          ["SQL インジェクション対策", "利用者の値はすべてパラメータで渡す (Db クラスの方針)。識別子は正規表現で検証した名前を SqlNames.Q で [] に囲む (] は ]] にエスケープ)。計算式は許可リスト方式で変換"],
+          ["秘密情報", "SMTP パスワードは DPAPI (CurrentUser) で暗号化して meta.Settings に保存。Webhook URL は通知ルールの JSON に平文で保存される"],
+          ["接続の暗号化", "既定の接続文字列は Encrypt=False・TrustServerCertificate=True (ローカルの SQL Server Express を想定)"],
+          ["依存パッケージ", "既知の脆弱性がある System.Security.Cryptography.Pkcs 9.0.x を 10.0.13 で上書き"]
+        ]}}
+      ]},
+      {"title": "ログ・エラー処理", "blocks": [
+        {"ul": [
+          "未処理例外は Application.ThreadException で捕捉して Ui.Error で表示する (入力の誤りは題名「入力内容を確認してください」、それ以外は「エラー」)。",
+          "DB への反映結果は成功・失敗とも meta.DdlHistory に記録する。",
+          "通知の送信結果は meta.Notifications.Delivery に記録する。",
+          "ファイルへの動作ログ出力は無い (--shots の result.txt を除く)。"
+        ]}
+      ]},
+      {"title": "可用性・整合性", "blocks": [
+        {"ul": [
+          "DDL の反映・CSV 取込・アプリ削除・テーブル定義の保存は 1 トランザクションで行い、失敗時は全部取り消す。",
+          "アプリの書き出し (データ付き) がバックアップ手段になる。DB のバックアップ機能は持たない。"
+        ]}
+      ]}
+    ]},
+    {"title": "設定", "sections": [
+      {"title": "設定項目", "blocks": [
+        {"table": {"head": ["設定", "場所", "既定値", "説明"], "widths": ["36mm", "38mm", "58mm", "48mm"], "rows": [
+          ["ConnectionString", "appsettings.json", "Server=.\\SQLEXPRESS; Database=NoCodeStudioDb; Integrated Security=True; TrustServerCertificate=True; Encrypt=False", "接続先 (資格情報は含まない)"],
+          ["SMTP Host / Port / Ssl", "meta.Settings (smtp)", "\"\" / 587 / true", "メール送信"],
+          ["SMTP From / User / Password", "meta.Settings (smtp)", "\"\"", "差出人・認証 (パスワードは暗号化)"],
+          ["定期チェック間隔 (画面起動中)", "コード固定", "60 秒", "NotificationWatcher"],
+          ["定期チェック間隔 (タスク)", "Windows タスク", "15 分", "通知の設定で登録"],
+          ["通知ルールのチェック時刻", "NotifyDef.ScheduleTime", "08:30", "ルールごと"],
+          ["検索の待ち時間", "コード固定", "300 ms", "入力画面の検索"]
+        ]}}
+      ]}
+    ]},
+    {"title": "ビルド・配置・運用", "sections": [
+      {"title": "ビルドと起動", "blocks": [
+        {"code": "dotnet build NoCodeStudio.slnx\ndotnet run --project src/NoCodeStudio.App\ndotnet test tests/NoCodeStudio.Tests      # NoCodeStudioDb_Test を毎回作り直す\nNoCodeStudio.App.exe --shots <フォルダ>   # 全画面を PNG に保存"},
+        {"p": "publish フォルダーに Release 版の配置物 (依存 DLL を含む) がある。publish を作るコマンドやインストーラーはリポジトリに含まれておらず、確認できない。"}
+      ]},
+      {"title": "初回起動と運用", "blocks": [
+        {"ul": [
+          "初回起動で DB・meta スキーマ・サンプルアプリを自動作成する。サンプルを作り直すには NoCodeStudioDb を削除して起動する。",
+          "接続先は実行フォルダーの appsettings.json で変更する。",
+          "画面を閉じている間も定期チェックを動かすには「通知の設定」から Windows のタスクに登録する (登録・解除は利用者が操作する)。",
+          "バックアップは、アプリの書き出し (データ付き) または SQL Server のバックアップで行う。"
+        ]}
+      ]}
+    ]},
+    {"title": "テスト", "sections": [
+      {"title": "テストの種類と件数", "blocks": [
+        {"table": {"head": ["ファイル", "種類", "[Fact]", "[Theory] (InlineData)", "実行ケース"], "widths": ["44mm", "56mm", "16mm", "34mm", "30mm"], "rows": [
+          ["UnitTests.cs", "単体 (計算式・物理名・DDL 計画・項目パス・SQL 組立・BI 整形・レポート割付け・書式・CSV・JSON・改名伝播・自動配置)", "23", "2 (13)", "36"],
+          ["SqlIntegrationTests.cs", "結合 (SQL Server: サンプル構成・計算列・全ウィジェット集計・小計=総合計・改名/型変更・全取り消し・入力検査・CSV・書き出し/読み込み・デザイン保存)", "10", "0", "10"],
+          ["NotifyTests.cs", "結合 (追加/更新/削除時の通知・定期チェック・メール/Webhook (偽サーバー)・送信失敗・既読・Teams 形式・相対日付)", "8", "1 (5)", "13"],
+          ["合計", "", "41", "3 (18)", "59"]
+        ]}},
+        {"p": "結合テストは .\\SQLEXPRESS 上の NoCodeStudioDb_Test を作り直して実行する。実行方法: dotnet test tests/NoCodeStudio.Tests。件数はテストコードの属性から数えた (本書作成時にテストは実行していない)。画面の確認は --shots (14 項目、直近の result.txt は failures=0) で行う。"}
+      ]}
+    ]},
+    {"title": "制約事項・既知の課題", "sections": [
+      {"title": "制約事項", "blocks": [
+        {"ul": [
+          "465 番の SSL 直結 SMTP には対応しない (System.Net.Mail の制約)。",
+          "メール・Teams・Slack の実環境への送信は、テストでは偽の SMTP/HTTP サーバーで確かめており、実テナントでの動作は確認できない。",
+          "利用者認証・権限・同時編集の排他は無い。",
+          "計算式は自テーブルの列だけを参照でき、計算式項目どうしの参照はできない。",
+          "一覧表示は件数上限 (1000 / 5000 件) で打ち切る。"
+        ]}
+      ]},
+      {"title": "既知の課題", "blocks": [
+        {"ul": [
+          "Webhook URL は暗号化されずに通知ルールの JSON に保存される。",
+          "meta.DdlHistory は AppId に外部キーが無く、アプリ削除後も履歴が残る。",
+          "publish 版を作る手順がリポジトリに無い。"
+        ]}
+      ]}
+    ]},
+    {"title": "ソースファイル一覧", "appendix": true, "sections": [
+      {"title": "NoCodeStudio.Core", "blocks": [
+        {"table": {"head": ["ファイル", "行数", "役割"], "widths": ["58mm", "14mm", "108mm"], "rows": [
+          ["Data/Db.cs", "110", "ADO.NET の薄いラッパー (パラメータ化・トランザクション)"],
+          ["Data/AppRepository.cs", "271", "アプリ・テーブル定義・デザインの読み書き、DDL 反映、書き出し/読み込み"],
+          ["Data/DataService.cs", "349", "利用者データの一覧・保存・削除・入力変換・CSV 取込・行の書き出し/投入"],
+          ["Data/Csv.cs", "71", "RFC 4180 の CSV 読み書き"],
+          ["Data/DbInitializer.cs", "61", "DB 作成・AUTO_CLOSE OFF・スキーマ投入・サンプル作成"],
+          ["Data/RenameRefs.cs", "96", "改名時の項目パスの書き換え"],
+          ["Data/SampleApp.cs", "211", "サンプルアプリ (4 表・画面・レポート・ダッシュボード・通知) の作成"],
+          ["Data/AppSettings.cs", "28", "appsettings.json の読み込み"],
+          ["Data/Schema.sql", "90", "meta スキーマの DDL (埋め込みリソース)"],
+          ["Model/AppModel.cs", "128", "AppDef / TableDef / ColumnDef / DesignRecord"],
+          ["Model/Designs.cs", "243", "FilterCond / FormDef / ControlDef / ReportDef / BandDef / ReportItem / DashboardDef / WidgetDef"],
+          ["Model/Enums.cs", "167", "FieldType 等の列挙型と日本語表示の変換器"],
+          ["Model/Notify.cs", "97", "NotifyDef / NotificationRecord / 列挙型"],
+          ["Model/DesignContext.cs", "109", "PropertyGrid の候補と表示名⇔内部パスの変換"],
+          ["Model/Factories.cs", "146", "入力部品の自動選択・画面の自動配置・一覧表レポートの自動作成"],
+          ["Schema/DdlPlanner.cs", "215", "物理状態の読み取り・定義の検証・差分 DDL の計画"],
+          ["Schema/FormulaTranslator.cs", "118", "計算式 → 計算列の式"],
+          ["Schema/SqlNames.cs", "59", "識別子の検証・引用・物理名の候補・型の対応"],
+          ["Query/FieldCatalog.cs", "106", "項目一覧と項目パスの解決"],
+          ["Query/SqlSource.cs", "195", "SELECT・JOIN・WHERE の組み立て、相対日付"],
+          ["Bi/BiEngine.cs", "163", "BI 集計と結果の整形"],
+          ["Reporting/ReportEngine.cs", "238", "レポートのデータ読み込み・割付け・集計・書式"],
+          ["Notify/NotificationService.cs", "388", "通知の判定・作成・送信・通知センターの操作・設定"]
+        ]}}
+      ]},
+      {"title": "NoCodeStudio.App", "blocks": [
+        {"table": {"head": ["ファイル", "行数", "役割"], "widths": ["58mm", "14mm", "108mm"], "rows": [
+          ["Program.cs", "67", "起動・引数の処理・--notify-check"],
+          ["AppServices.cs", "25", "共有サービスの生成"],
+          ["MainForm.cs", "558", "スタジオ (アプリ管理・ツリー・デザインの作成/改名/複製/削除・実行・ショートカット)"],
+          ["Ui.cs", "110", "色・メッセージ・1 行入力・数値の短縮表記"],
+          ["ScreenShots.cs", "210", "--shots の自動撮影"],
+          ["Designers/DesignerBase.cs", "202", "設計画面の共通部 (保存・元に戻す・3 ペイン・整列)"],
+          ["Designers/DbDesignerView.cs", "477", "DB 設計・SQL 確認ダイアログ・反映履歴"],
+          ["Designers/FormDesignerView.cs", "321", "画面設計"],
+          ["Designers/ReportDesignerView.cs", "341", "レポート設計"],
+          ["Designers/DashboardDesignerView.cs", "259", "ダッシュボード設計"],
+          ["Designers/NotifyDesignerView.cs", "254", "通知設計"],
+          ["Runtime/AppRunnerForm.cs", "99", "アプリのメニュー"],
+          ["Runtime/RuntimeFormWindow.cs", "525", "入力画面の実行"],
+          ["Runtime/DataBrowserView.cs", "195", "データ一覧・編集・CSV"],
+          ["Runtime/ReportPreviewForm.cs", "258", "レポートの描画・プレビュー・出力"],
+          ["Runtime/DashboardViewerForm.cs", "116", "ダッシュボード閲覧"],
+          ["Runtime/Notifications.cs", "281", "見張り役・通知センター・通知の設定"],
+          ["Controls/DesignCanvas.cs", "393", "共通の設計キャンバス"],
+          ["Controls/Toolbox.cs", "109", "ツールボックスと項目一覧"],
+          ["Controls/ChartRenderer.cs", "307", "GDI+ のグラフ描画"]
+        ]}}
+      ]},
+      {"title": "テスト", "blocks": [
+        {"table": {"head": ["ファイル", "行数", "役割"], "widths": ["70mm", "14mm", "96mm"], "rows": [
+          ["tests/NoCodeStudio.Tests/UnitTests.cs", "397", "単体テスト"],
+          ["tests/NoCodeStudio.Tests/SqlIntegrationTests.cs", "222", "SQL Server を使う結合テスト"],
+          ["tests/NoCodeStudio.Tests/NotifyTests.cs", "289", "通知の結合テスト (偽 SMTP/HTTP サーバー)"]
+        ]}}
+      ]}
+    ]}
+  ]
+}
